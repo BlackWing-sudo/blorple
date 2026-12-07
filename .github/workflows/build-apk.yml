@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: blorple-apk-build
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,6 +26,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -33,7 +42,22 @@ jobs:
         run: flutter pub get
 
       - name: Build APKs
-        run: flutter build apk --split-per-abi --release
+        run: |
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt of 3"
+
+            if flutter build apk --split-per-abi --release; then
+              exit 0
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "Build failed. Waiting before retry..."
+              sleep $((attempt * 30))
+            fi
+          done
+
+          echo "All build attempts failed."
+          exit 1
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
